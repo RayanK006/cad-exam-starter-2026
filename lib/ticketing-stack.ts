@@ -58,19 +58,24 @@ export class TicketingStack extends cdk.Stack {
       receiveMessageWaitTime: cdk.Duration.seconds(10),
     });
 
+    const failedEventsQueue = new sqs.Queue(this, "FailedEventsQ", {
+  visibilityTimeout: cdk.Duration.seconds(90),
+});
+
     // Lambda functions
 
     const lambdaA = new lambdanode.NodejsFunction(this, "lambdaA", {
-      runtime: lambda.Runtime.NODEJS_22_X,
-      entry: `${__dirname}/../lambdas/lambdaA.ts`,
-      timeout: cdk.Duration.seconds(15),
-      memorySize: 128,
-      retryAttempts: 0,
-      environment: {
-        TABLE_NAME: eventsTable.tableName,
-        REGION: "eu-west-1",
-      },
-    });
+  runtime: lambda.Runtime.NODEJS_22_X,
+  entry: `${__dirname}/../lambdas/lambdaA.ts`,
+  timeout: cdk.Duration.seconds(15),
+  memorySize: 128,
+  retryAttempts: 0,
+  onFailure: new destinations.SqsDestination(failedEventsQueue),
+  environment: {
+    TABLE_NAME: eventsTable.tableName,
+    REGION: "eu-west-1",
+  },
+});
 
     const lambdaB = new lambdanode.NodejsFunction(this, "lambdaB", {
       runtime: lambda.Runtime.NODEJS_22_X,
@@ -113,6 +118,9 @@ export class TicketingStack extends cdk.Stack {
   })
 );
 
+lambdaB.addEventSource(
+  new events.SqsEventSource(failedEventsQueue)
+);
     // Permissions
 
     eventsTable.grantReadWriteData(lambdaA);
