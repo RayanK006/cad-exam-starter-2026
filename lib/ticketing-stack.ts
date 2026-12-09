@@ -55,8 +55,9 @@ export class TicketingStack extends cdk.Stack {
     });
 
     const ordersQueue = new sqs.Queue(this, "OrdersQ", {
-      receiveMessageWaitTime: cdk.Duration.seconds(10),
-    });
+  receiveMessageWaitTime: cdk.Duration.seconds(10),
+  visibilityTimeout: cdk.Duration.seconds(100),
+});
 
     const failedEventsQueue = new sqs.Queue(this, "FailedEventsQ", {
   visibilityTimeout: cdk.Duration.seconds(90),
@@ -94,9 +95,10 @@ export class TicketingStack extends cdk.Stack {
       timeout: cdk.Duration.seconds(15),
       memorySize: 128,
       environment: {
+        TABLE_NAME: ordersTable.tableName,
         REGION: "eu-west-1",
-      },
-    });
+  },
+});
 
     const lambdaD = new lambdanode.NodejsFunction(this, "lambdaD", {
       runtime: lambda.Runtime.NODEJS_22_X,
@@ -118,12 +120,29 @@ export class TicketingStack extends cdk.Stack {
   })
 );
 
+ticketingTopic.addSubscription(
+  new subs.SqsSubscription(ordersQueue, {
+    rawMessageDelivery: true,
+    filterPolicyWithMessageBody: {
+      orderId: sns.FilterOrPolicy.filter(
+        sns.SubscriptionFilter.existsFilter() ),
+    },
+  })
+);
+
+lambdaC.addEventSource(
+  new events.SqsEventSource(ordersQueue, {
+    batchSize: 10,
+    maxBatchingWindow: cdk.Duration.seconds(5), })
+);
+
 lambdaB.addEventSource(
   new events.SqsEventSource(failedEventsQueue)
 );
     // Permissions
 
     eventsTable.grantReadWriteData(lambdaA);
+    ordersTable.grantWriteData(lambdaC);
 
     // Output
 
